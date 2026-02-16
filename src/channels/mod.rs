@@ -22,7 +22,7 @@ pub use telegram::TelegramChannel;
 pub use traits::Channel;
 pub use whatsapp::WhatsAppChannel;
 
-use crate::agent::loop_::{build_tool_instructions, run_tool_call_loop};
+use crate::agent::loop_::{auto_compact_history, build_tool_instructions, run_tool_call_loop, trim_history};
 use crate::config::Config;
 use crate::identity;
 use crate::memory::{self, Memory};
@@ -176,10 +176,18 @@ async fn process_channel_message(ctx: Arc<ChannelRuntimeContext>, msg: traits::C
     println!("  ⏳ Processing message...");
     let started_at = Instant::now();
 
-    let mut history = vec![
-        ChatMessage::system(ctx.system_prompt.as_str()),
-        ChatMessage::user(&enriched_message),
-    ];
+    let session_id = format!("{}:{}", msg.channel, msg.sender);
+    let mut history = ctx
+        .memory
+        .load_history(&session_id)
+        .await
+        .unwrap_or_default();
+
+    if history.is_empty() {
+        history.push(ChatMessage::system(ctx.system_prompt.as_str()));
+    }
+
+    history.push(ChatMessage::user(&enriched_message));
 
     let llm_result = tokio::time::timeout(
         Duration::from_secs(CHANNEL_MESSAGE_TIMEOUT_SECS),
@@ -208,6 +216,14 @@ async fn process_channel_message(ctx: Arc<ChannelRuntimeContext>, msg: traits::C
                 started_at.elapsed().as_millis(),
                 truncate_with_ellipsis(&response, 80)
             );
+
+            // Prune history
+            let _ = auto_compact_history(&mut history, ctx.provider.as_ref(), ctx.model.as_str()).await;
+            trim_history(&mut history);
+
+            // Persist updated history
+            let _ = ctx.memory.store_history(&session_id, &history).await;
+
             if let Some(channel) = target_channel.as_ref() {
                 if let Err(e) = channel.send(&response, &msg.sender).await {
                     eprintln!("  ❌ Failed to reply on {}: {e}", channel.name());

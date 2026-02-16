@@ -1,6 +1,36 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+/// A single message in a conversation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+impl ChatMessage {
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: "system".into(),
+            content: content.into(),
+        }
+    }
+
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: "user".into(),
+            content: content.into(),
+        }
+    }
+
+    pub fn assistant(content: impl Into<String>) -> Self {
+        Self {
+            role: "assistant".into(),
+            content: content.into(),
+        }
+    }
+}
+
 /// A single memory entry
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MemoryEntry {
@@ -65,6 +95,16 @@ pub trait Memory: Send + Sync {
 
     /// Health check
     async fn health_check(&self) -> bool;
+
+    /// Store full conversation history for a session
+    async fn store_history(&self, _session_id: &str, _history: &[ChatMessage]) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// Load conversation history for a session
+    async fn load_history(&self, _session_id: &str) -> anyhow::Result<Vec<ChatMessage>> {
+        Ok(vec![])
+    }
 }
 
 #[cfg(test)]

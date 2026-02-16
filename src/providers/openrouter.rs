@@ -1,4 +1,4 @@
-use crate::providers::traits::{ChatMessage, ChatResponse, Provider};
+use crate::providers::{ChatMessage, ChatResponse, Provider};
 use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -176,7 +176,7 @@ impl Provider for OpenRouterProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::providers::traits::{ChatMessage, Provider};
+    use crate::providers::{ChatMessage, Provider};
 
     #[test]
     fn creates_with_key() {

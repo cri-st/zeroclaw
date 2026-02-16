@@ -1,4 +1,5 @@
-use super::traits::{ChatMessage, ChatResponse};
+use super::traits::ChatResponse;
+use crate::memory::traits::ChatMessage;
 use super::Provider;
 use async_trait::async_trait;
 use std::collections::HashMap;

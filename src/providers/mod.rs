@@ -8,8 +8,9 @@ pub mod reliable;
 pub mod router;
 pub mod traits;
 
+pub use crate::memory::traits::ChatMessage;
 #[allow(unused_imports)]
-pub use traits::{ChatMessage, ChatResponse, Provider, ToolCall};
+pub use traits::{ChatResponse, Provider, ToolCall};
 
 use compatible::{AuthStyle, OpenAiCompatibleProvider};
 use reliable::ReliableProvider;

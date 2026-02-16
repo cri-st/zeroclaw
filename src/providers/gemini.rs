@@ -3,7 +3,7 @@
 //! - Gemini CLI OAuth tokens (reuse existing ~/.gemini/ authentication)
 //! - Google Cloud ADC (`GOOGLE_APPLICATION_CREDENTIALS`)
 
-use crate::providers::traits::{ChatResponse, Provider};
+use crate::providers::{ChatMessage, ChatResponse, Provider};
 use async_trait::async_trait;
 use directories::UserDirs;
 use reqwest::Client;
@@ -261,6 +261,20 @@ impl Provider for GeminiProvider {
         model: &str,
         temperature: f64,
     ) -> anyhow::Result<ChatResponse> {
+        let mut messages = vec![];
+        if let Some(sys) = system_prompt {
+            messages.push(ChatMessage::system(sys));
+        }
+        messages.push(ChatMessage::user(message));
+        self.chat_with_history(&messages, model, temperature).await
+    }
+
+    async fn chat_with_history(
+        &self,
+        messages: &[ChatMessage],
+        model: &str,
+        temperature: f64,
+    ) -> anyhow::Result<ChatResponse> {
         let auth = self.auth.as_ref().ok_or_else(|| {
             anyhow::anyhow!(
                 "Gemini API key not found. Options:\n\
@@ -271,21 +285,37 @@ impl Provider for GeminiProvider {
             )
         })?;
 
-        // Build request
-        let system_instruction = system_prompt.map(|sys| Content {
-            role: None,
-            parts: vec![Part {
-                text: sys.to_string(),
-            }],
-        });
+        // Extract system prompt and normal contents
+        let system_instruction = messages
+            .iter()
+            .find(|m| m.role == "system")
+            .map(|sys| Content {
+                role: None,
+                parts: vec![Part {
+                    text: sys.content.clone(),
+                }],
+            });
+
+        let contents: Vec<Content> = messages
+            .iter()
+            .filter(|m| m.role != "system")
+            .map(|m| Content {
+                role: Some(match m.role.as_str() {
+                    "assistant" => "model".to_string(),
+                    _ => "user".to_string(),
+                }),
+                parts: vec![Part {
+                    text: m.content.clone(),
+                }],
+            })
+            .collect();
+
+        if contents.is_empty() {
+            anyhow::bail!("No messages to send to Gemini");
+        }
 
         let request = GenerateContentRequest {
-            contents: vec![Content {
-                role: Some("user".to_string()),
-                parts: vec![Part {
-                    text: message.to_string(),
-                }],
-            }],
+            contents,
             system_instruction,
             generation_config: GenerationConfig {
                 temperature,

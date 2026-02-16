@@ -121,7 +121,14 @@ impl SqliteMemory {
                 created_at   TEXT NOT NULL,
                 accessed_at  TEXT NOT NULL
             );
-            CREATE INDEX IF NOT EXISTS idx_cache_accessed ON embedding_cache(accessed_at);",
+            CREATE INDEX IF NOT EXISTS idx_cache_accessed ON embedding_cache(accessed_at);
+
+            -- Session history storage (chronological context)
+            CREATE TABLE IF NOT EXISTS session_history (
+                session_id  TEXT PRIMARY KEY,
+                history_json TEXT NOT NULL,
+                updated_at   TEXT NOT NULL
+            );",
         )?;
         Ok(())
     }
@@ -602,6 +609,44 @@ impl Memory for SqliteMemory {
             .lock()
             .map(|c| c.execute_batch("SELECT 1").is_ok())
             .unwrap_or(false)
+    }
+
+    async fn store_history(&self, session_id: &str, history: &[ChatMessage]) -> anyhow::Result<()> {
+        let json = serde_json::to_string(history)?;
+        let now = Local::now().to_rfc3339();
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow::anyhow!("Lock error: {e}"))?;
+
+        conn.execute(
+            "INSERT INTO session_history (session_id, history_json, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(session_id) DO UPDATE SET
+                history_json = excluded.history_json,
+                updated_at = excluded.updated_at",
+            params![session_id, json, now],
+        )?;
+
+        Ok(())
+    }
+
+    async fn load_history(&self, session_id: &str) -> anyhow::Result<Vec<ChatMessage>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow::anyhow!("Lock error: {e}"))?;
+
+        let mut stmt =
+            conn.prepare("SELECT history_json FROM session_history WHERE session_id = ?1")?;
+        let json: Option<String> = stmt.query_row(params![session_id], |row| row.get(0)).ok();
+
+        if let Some(s) = json {
+            let history: Vec<ChatMessage> = serde_json::from_str(&s)?;
+            Ok(history)
+        } else {
+            Ok(vec![])
+        }
     }
 }
 
